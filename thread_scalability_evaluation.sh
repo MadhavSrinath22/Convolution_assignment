@@ -4,8 +4,8 @@
 # we need to run the python script multiple times with different env settings.
 
 # --- configuration ---
-PYTHON_SCRIPT="scalability_evaluation.py"
-OUTPUT_FILE="scaling_results_multi_version.csv"
+PYTHON_SCRIPT="thread_scalability_evaluation.py"
+OUTPUT_FILE="thread_scalability_evaluation_result.csv"
 VERSIONS="v3_0 v4_0" # versions to test
 THREADS="1 2 4 8 16 32 64"
 
@@ -39,7 +39,7 @@ do
             CSV_LINE="$V, $T, $RESULT"
 
             echo "Finished $V ($T threads). Result: $RESULT"
-            # 4. 写入正确格式化的行
+            # 4. write result to csv
             echo "$CSV_LINE" >> "$OUTPUT_FILE"
         else
             echo "Error running Python script for $V ($T threads)."

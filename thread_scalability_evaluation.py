@@ -1,10 +1,14 @@
+"""
+as the thread num could only be set via environment variables before Numba is imported,
+you should invoke thread_scalability_evaluation.sh script to run this test.
+"""
+
 import sys
 
 import numpy as np
 import time
 import os
-from version3_0 import conv2d
-from  version4_0_im2col import conv2d_im2col
+import constants
 
 # --- configuration ---
 IMAGE_SIZE = 2048  # use a large image for performance testing
@@ -12,11 +16,7 @@ NUM_FILTERS = 64
 KERNEL_SIZE = 3
 NUM_RUNS = 5  # run multiple times and take average
 
-# --- version mapping ---
-VERSION_FUNCTIONS = {
-    "v3_0": conv2d,
-    "v4_0": conv2d_im2col
-}
+
 def run_performance_test(conv2d_func):
     """
     run performance test for a given conv2d function
@@ -48,11 +48,11 @@ if __name__ == '__main__':
         sys.exit(1)
 
     version_name = sys.argv[1] # get version from command line
-    if version_name not in VERSION_FUNCTIONS:
+    if version_name not in constants.VERSION_FUNCTIONS:
         print(f"Error: Unknown version {version_name}", file=sys.stderr)
         sys.exit(1)
 
-    conv2d_to_test = VERSION_FUNCTIONS[version_name]
+    conv2d_to_test = constants.VERSION_FUNCTIONS[version_name]
     current_threads = os.environ.get('NUMBA_NUM_THREADS', '1')
 
     # run performance test
