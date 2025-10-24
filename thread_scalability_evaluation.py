@@ -9,6 +9,7 @@ import numpy as np
 import time
 import os
 import constants
+import evl_lib
 
 # --- configuration ---
 IMAGE_SIZE = 2048  # use a large image for performance testing
@@ -17,7 +18,7 @@ KERNEL_SIZE = 3
 NUM_RUNS = 5  # run multiple times and take average
 
 
-def run_performance_test(conv2d_func):
+def run_performance_test(function_to_call):
     """
     run performance test for a given conv2d function
     """
@@ -28,13 +29,13 @@ def run_performance_test(conv2d_func):
     bias = np.zeros(NUM_FILTERS, dtype=np.float32)
 
     # 2. just-in-time compilation warm-up
-    conv2d_func(image, kernels, bias=bias, stride=1, padding=1, activation="relu")
+    function_to_call(image, kernels, bias=bias, stride=1, padding=1, activation="relu")
 
     # 3. performance measurement
     total_time = 0.0
     for _ in range(NUM_RUNS):
         start_time = time.time()
-        conv2d_func(image, kernels, bias=bias, stride=1, padding=1, activation="relu")
+        function_to_call(image, kernels, bias=bias, stride=1, padding=1, activation="relu")
         end_time = time.time()
         total_time += (end_time - start_time)
 
@@ -52,11 +53,12 @@ if __name__ == '__main__':
         print(f"Error: Unknown version {version_name}", file=sys.stderr)
         sys.exit(1)
 
-    conv2d_to_test = constants.VERSION_FUNCTIONS[version_name]
+    function_name = constants.VERSION_FUNCTIONS[version_name]
+    function_to_call = evl_lib.return_method_by_name(function_name)
     current_threads = os.environ.get('NUMBA_NUM_THREADS', '1')
 
     # run performance test
-    avg_runtime = run_performance_test(conv2d_to_test)
+    avg_runtime = run_performance_test(function_to_call)
 
     # print results
     print(f"{version_name}, {current_threads}, {avg_runtime:.6f}")

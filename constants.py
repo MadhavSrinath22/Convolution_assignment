@@ -1,13 +1,15 @@
 """This module defines constants for different versions of convolution functions"""
 
-from version3_0 import conv2d
-from version4_0_im2col import conv2d_im2col
-
 # --- version mapping ---
 VERSION_FUNCTIONS = {
-    "v3_0": conv2d,
-    "v4_0": conv2d_im2col
+    "version3_0": "conv2d",
+    "version4_0_im2col": "conv2d_im2col",
+    "version4_0_im2col_lib_baseline": "im2col_lib_baseline"
 }
+# VERSION_FUNCTIONS = {
+#     "version4_0_im2col": "conv2d_im2col",
+#     "version4_0_im2col_lib_baseline": "im2col_lib_baseline"
+# }
 
 
 # define datasets for throughput evaluation
@@ -16,8 +18,8 @@ VERSION_FUNCTIONS = {
 # SVHN, 32x32x3
 # STL10, 96x96x3
 # PCAM, 96x96x3
-THROUGHPUT_EVAL_DATASET = ['CIFAR10', 'CIFAR100', 'SVHN', 'STL10','PCAM']
-
+#THROUGHPUT_EVAL_DATASET = ['CIFAR10', 'CIFAR100', 'SVHN', 'STL10','PCAM']
+THROUGHPUT_EVAL_DATASET = ['CIFAR10']
 
 # define datasets for image scalability evaluation
 # CIFAR100, 32x32x3
@@ -29,3 +31,6 @@ THROUGHPUT_EVAL_DATASET = ['CIFAR10', 'CIFAR100', 'SVHN', 'STL10','PCAM']
 # Food101, at most 512x512x3
 #IMG_SCALABILITY_EVAL_DATASET = ['CIFAR100', 'STL10', 'CelebA','ImageNet1000Mini', 'Places365', 'DTD', 'Food101']
 IMG_SCALABILITY_EVAL_DATASET = ['DTD', 'Food101']
+
+# define tiling size for version 4.0
+TILING_SIZE = 64

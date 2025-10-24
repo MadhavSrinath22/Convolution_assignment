@@ -61,7 +61,8 @@ def iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images
 
         # 1. warm-up Numba compilation
         print("preparing JIT compilation...")
-        function_name(image_h_w_c_warmup, kernel_rgb, bias=bias, stride=1, padding=1, activation="relu")
+        function_to_call = return_method_by_name(function_name)
+        function_to_call(image_h_w_c_warmup, kernel_rgb, bias=bias, stride=1, padding=1, activation="relu")
         print("compilation done.")
 
         # 2. start performance test
@@ -78,7 +79,7 @@ def iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images
             image_h_w_c = np.transpose(image_numpy_chw, (1, 2, 0))
 
             # convolution operation
-            _ = function_name(image_h_w_c, kernel_rgb, bias=bias, stride=1, padding=1, activation="relu")
+            _ = function_to_call(image_h_w_c, kernel_rgb, bias=bias, stride=1, padding=1, activation="relu")
 
         end_time = time.time()
         total_duration = end_time - start_time
@@ -121,3 +122,16 @@ def main_eval(kernel_rgb=None, bias=None, dataset_list=None):
 
         # iterate over versions
         iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images, kernel_rgb, bias)
+
+def return_method_by_name(version_name):
+    if version_name == "conv2d":
+        import version3_0 as v_module
+        return v_module.conv2d
+    elif version_name == "conv2d_im2col":
+        import version4_0_im2col as v_module
+        return v_module.conv2d_im2col
+    elif version_name == "im2col_lib_baseline":
+        import version4_0_im2col_lib_baseline as v_module
+        return v_module.im2col_lib_baseline
+    else:
+        raise ValueError(f"Unknown version: {version_name}")

@@ -5,7 +5,6 @@
 import numpy as np
 import torch
 import torch.nn as nn
-from version3_0 import conv2d
 from version4_0_im2col import conv2d_im2col
 
 
@@ -41,7 +40,7 @@ def verify_correctness(i_h, i_w, i_c, k_s, num_filters, stride, padding):
         torch_result_np = torch_output.squeeze(0).permute(1, 2, 0).numpy()
 
     # Get result from our conv2d implementation
-    my_result_np = conv2d(np_image, np_kernels, bias=np_bias,
+    my_result_np = conv2d_im2col(np_image, np_kernels, bias=np_bias,
                           stride=stride, padding=padding, activation="relu")
 
     # Compare results
@@ -54,10 +53,10 @@ def verify_correctness(i_h, i_w, i_c, k_s, num_filters, stride, padding):
         print(f"My Output Shape: {my_result_np.shape}, PyTorch Output Shape: {torch_result_np.shape}")
     else:
         print(f"--- PASSED ---")
+if __name__ == '__main__':
+    # run verification
+    print("Validation with PyTorch (Stride 1, Padding 1):")
+    verify_correctness(i_h=20, i_w=20, i_c=3, k_s=3, num_filters=16, stride=1, padding=1)
 
-# run verification
-print("Validation with PyTorch (Stride 1, Padding 1):")
-verify_correctness(i_h=20, i_w=20, i_c=3, k_s=3, num_filters=16, stride=1, padding=1)
-
-print("\nValidation with PyTorch (Stride 2, Padding 0):")
-verify_correctness(i_h=21, i_w=21, i_c=3, k_s=3, num_filters=8, stride=2, padding=0)
+    print("\nValidation with PyTorch (Stride 2, Padding 0):")
+    verify_correctness(i_h=21, i_w=21, i_c=3, k_s=3, num_filters=8, stride=2, padding=0)

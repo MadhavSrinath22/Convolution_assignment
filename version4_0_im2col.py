@@ -8,7 +8,7 @@ from version3_0 import pad_image
 
 
 # --- auxiliary function: Im2Col ---
-@njit(parallel=False)  # Im2Col does not benefit much from parallelization, so we keep it serial
+@njit(parallel=True)
 def im2col(image, k_h, k_w, stride):
     """
     convert input image to column matrix M_col for convolution.
@@ -128,7 +128,6 @@ def conv2d_im2col(image, kernels, bias=None, stride=1, padding=0, activation=Non
                 M_output[i, j] = np.tanh(M_output[i, j])
 
     # 7. Reshape output to (O_h, O_w, F)
-    o_h = M_col.shape[1] // (M_output.shape[1])
     # alternatively, calculate O_h and O_w directly
     o_h = (i_h - k_h) // stride + 1
     o_w = (i_w - k_w) // stride + 1

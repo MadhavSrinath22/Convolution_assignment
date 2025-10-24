@@ -11,7 +11,7 @@ from numba import njit, prange
 @njit(parallel=True)
 def pad_image(image, padding):
     i_h, i_w, i_c = image.shape
-    padded = np.zeros((i_h + 2 * padding, i_w + 2 * padding, i_c), dtype=image.dtype)
+    padded = np.zeros((i_h + 2 * padding, i_w + 2 * padding, i_c), dtype=np.float32)
     for h in range(i_h):
         for w in range(i_w):
             for c in range(i_c):
