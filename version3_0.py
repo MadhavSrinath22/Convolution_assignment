@@ -72,4 +72,3 @@ kernel_rgb = np.ones((3, 3, 3, 3), dtype=np.float32) / 27  # blur kernel
 bias = np.zeros(3, dtype=np.float32)
 
 result = conv2d(image_rgb, kernel_rgb, bias=bias, stride=1, padding=1, activation="relu")
-print(result)

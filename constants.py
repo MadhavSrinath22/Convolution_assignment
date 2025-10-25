@@ -6,10 +6,6 @@ VERSION_FUNCTIONS = {
     "version4_0_im2col": "conv2d_im2col",
     "version4_0_im2col_lib_baseline": "im2col_lib_baseline"
 }
-# VERSION_FUNCTIONS = {
-#     "version4_0_im2col": "conv2d_im2col",
-#     "version4_0_im2col_lib_baseline": "im2col_lib_baseline"
-# }
 
 
 # define datasets for throughput evaluation
@@ -18,8 +14,7 @@ VERSION_FUNCTIONS = {
 # SVHN, 32x32x3
 # STL10, 96x96x3
 # PCAM, 96x96x3
-#THROUGHPUT_EVAL_DATASET = ['CIFAR10', 'CIFAR100', 'SVHN', 'STL10','PCAM']
-THROUGHPUT_EVAL_DATASET = ['CIFAR10']
+THROUGHPUT_EVAL_DATASET = ['CIFAR10', 'CIFAR100', 'SVHN', 'STL10','PCAM']
 
 # define datasets for image scalability evaluation
 # CIFAR100, 32x32x3

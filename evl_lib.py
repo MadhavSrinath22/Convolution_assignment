@@ -5,6 +5,8 @@ and measures the throughput in images per second.
 
 import numpy as np
 import time
+
+import pandas as pd
 import torchvision
 import torchvision.transforms as transforms
 import constants
@@ -54,7 +56,7 @@ def load_dataset(dataset_name, root='./data'):
 
 
 # iterate over versions
-def iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images, kernel_rgb, bias):
+def iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images, kernel_rgb, bias, all_results):
     for version_name, function_name in constants.VERSION_FUNCTIONS.items():
 
         print(f"\n--- Testing Version: {version_name} on {dataset_name} ---")
@@ -83,6 +85,7 @@ def iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images
 
         end_time = time.time()
         total_duration = end_time - start_time
+        throughput = total_images / total_duration  # calculate throughput
 
         # 4. print results
         print("\n---------------------- RESULTS -----------------------")
@@ -90,11 +93,23 @@ def iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images
         print(f"Total images processed: {total_images}")
         print(f"Image size (HxW): {image_h_w_c.shape[0]}x{image_h_w_c.shape[1]}")
         print(f"Total time taken: {total_duration:.4f} seconds")
-        print(f"Throughput: {total_images / total_duration:.2f} images/second")
+        print(f"Throughput: {throughput:.2f} images/second")
         print("------------------------------------------------------")
 
+        # 5. NEW: Record results to the list
+        results_entry = {
+            "Dataset": dataset_name,
+            "Version": version_name,
+            "Total Images Processed": total_images,
+            "Image Height (H)": image_h_w_c.shape[0],
+            "Image Width (W)": image_h_w_c.shape[1],
+            "Total Time (s)": total_duration,
+            "Throughput (images/s)": throughput,
+        }
+        all_results.append(results_entry)
 
-def main_eval(kernel_rgb=None, bias=None, dataset_list=None):
+
+def main_eval(kernel_rgb=None, bias=None, dataset_list=None, filename='throughput_results.csv'):
     # define a simple 3x3 averaging kernel for RGB images
     # shape: (out_channels, kernel_height, kernel_width, in_channels)
     if kernel_rgb is None:
@@ -106,6 +121,9 @@ def main_eval(kernel_rgb=None, bias=None, dataset_list=None):
     if dataset_list is None:
         dataset_list = constants.THROUGHPUT_EVAL_DATASET
         print("Using default dataset list.")
+
+    # NEW: Initialize the list to store all results
+    all_results = []
 
     # iterate over datasets
     for dataset_name in dataset_list:
@@ -120,8 +138,22 @@ def main_eval(kernel_rgb=None, bias=None, dataset_list=None):
         # convert to HWC format for our conv2d functions
         image_h_w_c_warmup = np.transpose(image_tensor.numpy(), (1, 2, 0))
 
-        # iterate over versions
-        iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images, kernel_rgb, bias)
+        # iterate over versions (PASS the results list)
+        iterate_by_version(dataset_name, image_h_w_c_warmup, train_set, total_images, kernel_rgb, bias, all_results)
+
+    # NEW: Save results to CSV after all evaluations are complete
+    print("\n\n=============== SAVING RESULTS TO CSV ===============")
+    if all_results:
+        df = pd.DataFrame(all_results)
+        df.to_csv(filename, index=False)
+        print(f"Results successfully saved to {filename}")
+        print(f"File saved to: {filename}") # Mention the file name for the user
+        # Optional: Print the first few rows of the generated DataFrame
+        print("\nFinal DataFrame head:")
+        print(df.head())
+    else:
+        print("No results were generated to save.")
+    print("=====================================================")
 
 def return_method_by_name(version_name):
     if version_name == "conv2d":
