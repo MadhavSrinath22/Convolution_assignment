@@ -1,8 +1,10 @@
 import numpy as np
 from numba import njit, prange
+import cProfile
+import pstats
 
 
-# --- 辅助函数：填充 (与 Winograd 要求的块大小对齐) ---
+# --- auxiliary function: Pad Image for Winograd ---
 @njit
 def pad_image_winograd(image, block_size=4):
     """
@@ -37,7 +39,7 @@ def pad_image_winograd(image, block_size=4):
     return padded_image
 
 
-# --- 核心 Winograd 变换矩阵 ---
+# --- core Winograd Matrices ---
 def get_winograd_matrices():
     """
     Define the constant transformation matrices for F(2x2, 3x3)
@@ -67,8 +69,7 @@ def get_winograd_matrices():
     return G, BT, AT
 
 
-# --- 步骤 1: 预计算 Kernel 变换 (U) ---
-# 这一步是计算密集型的，但只在初始化时进行一次
+# --- step 1: pre-transform kernels ---
 @njit
 def transform_kernel_U(kernels, G):
     """
@@ -91,7 +92,7 @@ def transform_kernel_U(kernels, G):
     return U_transformed
 
 
-# --- 步骤 2, 3, 4: 核心卷积函数 (Winograd) ---
+# --- step 2: Winograd Convolution ---
 @njit(parallel=True)
 def conv2d_winograd_F2x2_K3x3(image, U_transformed, G, BT, AT, bias=None, activation=None):
     """
@@ -116,47 +117,125 @@ def conv2d_winograd_F2x2_K3x3(image, U_transformed, G, BT, AT, bias=None, activa
     num_tiles_h = o_h // 2
     num_tiles_w = o_w // 2
 
+    # pre-allocate temporary arrays to avoid repeated allocations
+    V_temp = np.zeros((4, 4), dtype=np.float32)
+    V = np.zeros((4, 4), dtype=np.float32)
+    Z = np.zeros((4, 4), dtype=np.float32)
+    Y_temp = np.zeros((2, 4), dtype=np.float32)
+    Y = np.zeros((2, 2), dtype=np.float32)
+    X = np.zeros((4, 4), dtype=np.float32)
 
-    for tile_i in prange(num_tiles_h):
-        for tile_j in range(num_tiles_w):
-            Tile_Y_accumulated = np.zeros((num_filters, 2, 2), dtype=np.float32)
-            start_i = tile_i * 2
-            start_j = tile_j * 2
+    for tile_idx in prange(num_tiles_h * num_tiles_w):
+        tile_i = tile_idx // num_tiles_w
+        tile_j = tile_idx % num_tiles_w
+        Tile_Y_accumulated = np.zeros((num_filters, 2, 2), dtype=np.float32)
+        start_i = tile_i * 2
+        start_j = tile_j * 2
 
-            for c in range(i_c):
-                X = np.ascontiguousarray(image[start_i:start_i + 4, start_j:start_j + 4, c])
+        for c in range(i_c):
+            # 1. Extract 4x4 input tile X
+            for r in range(4):
+                for col in range(4):
+                    X[r, col] = image[start_i + r, start_j + col, c]
 
-                # Input transform
-                V_temp = BT @ X
-                V = V_temp @ B
+            # 1. V_temp = BT @ X
+            matmul_4x4_4x4(BT, X, V_temp)
 
-                for f in range(num_filters):
-                    U = U_transformed[f, :, :, c]
-                    Z = U * V
-                    Y_temp = AT @ Z
-                    Y = Y_temp @ A
-                    Tile_Y_accumulated[f, :, :] += Y
+            # 2. V = V_temp @ B
+            matmul_4x4_4x4(V_temp, B, V)
 
-            # write back
+            # 3. Z = U * V
+            U = U_transformed[:, :, :, c]  # U_transformed size: (F, 4, 4, C_in)
+
+            # calculate Z for all filters
             for f in range(num_filters):
-                final_output[start_i:start_i + 2, start_j:start_j + 2, f] = Tile_Y_accumulated[f, :, :]
 
-                if bias is not None:
-                    final_output[start_i:start_i + 2, start_j:start_j + 2, f] += bias[f]
+                # Z = U * V
+                U_f = U[f]  # size of (4, 4)
+                # direct element-wise multiplication
+                for r in range(4):
+                    for col in range(4):
+                        Z[r, col] = U_f[r, col] * V[r, col]
 
-                if activation == "relu":
-                    for r in range(2):
-                        for col in range(2):
-                            final_output[start_i + r, start_j + col, f] = max(
-                                0.0, final_output[start_i + r, start_j + col, f])
+                # 4. Y_temp = AT @ Z
+                matmul_2x4_4x4(AT, Z, Y_temp)
 
+                # 5. Y = Y_temp @ A
+                matmul_2x4_4x2(Y_temp, A, Y)
+
+                # accumulate over input channels
+                Tile_Y_accumulated[f, :, :] += Y
+
+
+        # write back
+        for f in range(num_filters):
+            final_output[start_i:start_i + 2, start_j:start_j + 2, f] = Tile_Y_accumulated[f, :, :]
+
+            if bias is not None:
+                final_output[start_i:start_i + 2, start_j:start_j + 2, f] += bias[f]
+
+            if activation == "relu":
+                for r in range(2):
+                    for col in range(2):
+                        final_output[start_i + r, start_j + col, f] = max(
+                            0.0, final_output[start_i + r, start_j + col, f])
     return final_output
 
+
+@njit(fastmath=True)
+def matmul_2x4_4x2(M1, M2, result):
+    """
+    2x4 * 4x2 matrix multiplication expansion
+    M1: 2x4
+    M2: 4x2
+    result: 2x2
+    """
+    for i in range(2):
+        for j in range(2):
+            # C[i, j] = sum(M1[i, k] * M2[k, j]) for k=0 to 3
+            res = 0.0
+            for k in range(4):
+                res += M1[i, k] * M2[k, j]
+            result[i, j] = res
+
+
+@njit(fastmath=True)
+def matmul_2x4_4x4(M1, M2, result):
+    """
+    2x4 * 4x4 matrix multiplication expansion
+    M1: 2x4
+    M2: 4x4
+    result: 2x4
+    """
+    for i in range(2):
+        for j in range(4):
+            # C[i, j] = sum(M1[i, k] * M2[k, j]) for k=0 to 3
+            res = 0.0
+            for k in range(4):
+                res += M1[i, k] * M2[k, j]
+            result[i, j] = res
+
+
+@njit(fastmath=True)
+def matmul_4x4_4x4(M1, M2, result):
+    """
+    4x4 * 4x4 matrix multiplication expansion
+    M1: 4x4
+    M2: 4x4
+    result: 4x4
+    """
+    for i in range(4):
+        for j in range(4):
+            # C[i, j] = sum(M1[i, k] * M2[k, j]) for k=0 to 3
+            res = 0.0
+            for k in range(4):
+                res += M1[i, k] * M2[k, j]
+            result[i, j] = res
 
 # --- Example Usage (Non-Numba code for testing) ---
 def main():
     # Setup dummy data (Simulating a single layer)
-    H, W, C_in = 34, 34, 3
+    H, W, C_in = 10000, 10000, 3
     F = 16
     K = 3
 
@@ -185,11 +264,6 @@ def main():
     print(f"Original Image Size: {image.shape}")
     print(f"Output Feature Map Size: {output.shape}")
     print(f"Total time complexity reduction for a single 3x3 convolution: 9 Multiplications -> 4 Multiplications.")
-
-
-if __name__ == '__main__':
-    main()
-
 
 
 def conv_winograd(image, kernels, bias=None, stride=1, padding=0, activation=None):
