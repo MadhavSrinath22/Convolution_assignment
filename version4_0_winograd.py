@@ -117,68 +117,84 @@ def conv2d_winograd_F2x2_K3x3(image, U_transformed, G, BT, AT, bias=None, activa
     num_tiles_h = o_h // 2
     num_tiles_w = o_w // 2
 
-    # pre-allocate temporary arrays to avoid repeated allocations
+    B = BT.T  # 4x4
+    A = AT.T  # 4x2
+
+    # Pre-allocate temporaries
     V_temp = np.zeros((4, 4), dtype=np.float32)
     V = np.zeros((4, 4), dtype=np.float32)
-    Z = np.zeros((4, 4), dtype=np.float32)
-    Y_temp = np.zeros((2, 4), dtype=np.float32)
-    Y = np.zeros((2, 2), dtype=np.float32)
     X = np.zeros((4, 4), dtype=np.float32)
 
+    # Parallelize over tiles
     for tile_idx in prange(num_tiles_h * num_tiles_w):
         tile_i = tile_idx // num_tiles_w
         tile_j = tile_idx % num_tiles_w
-        Tile_Y_accumulated = np.zeros((num_filters, 2, 2), dtype=np.float32)
         start_i = tile_i * 2
         start_j = tile_j * 2
 
+        # 1.Initialize Tile_Z_accumulated for this tile
+        # size: (F, 4, 4)
+        Tile_Z_accumulated = np.zeros((num_filters, 4, 4), dtype=np.float32)
+
+        # 2.loop over input channels
         for c in range(i_c):
-            # 1. Extract 4x4 input tile X
+            # A. abstract input tile X_c
             for r in range(4):
                 for col in range(4):
                     X[r, col] = image[start_i + r, start_j + col, c]
 
-            # 1. V_temp = BT @ X
-            matmul_4x4_4x4(BT, X, V_temp)
+            # B. calculate V_c = BT * X_c * B
+            matmul_4x4_4x4(BT, X, V_temp)  # V_temp = BT @ X
+            matmul_4x4_4x4(V_temp, B, V)  # V = V_temp @ B
 
-            # 2. V = V_temp @ B
-            matmul_4x4_4x4(V_temp, B, V)
+            # C. abstract U_c
+            U_c = U_transformed[:, :, :, c]  # Size (F, 4, 4)
 
-            # 3. Z = U * V
-            U = U_transformed[:, :, :, c]  # U_transformed size: (F, 4, 4, C_in)
-
-            # calculate Z for all filters
+            # D. use Element-wise multiplication and accumulate
+            # loop F (Filter dimension)
             for f in range(num_filters):
-
-                # Z = U * V
-                U_f = U[f]  # size of (4, 4)
-                # direct element-wise multiplication
                 for r in range(4):
                     for col in range(4):
-                        Z[r, col] = U_f[r, col] * V[r, col]
+                        Tile_Z_accumulated[f, r, col] += U_c[f, r, col] * V[r, col]
 
-                # 4. Y_temp = AT @ Z
-                matmul_2x4_4x4(AT, Z, Y_temp)
+        Y_temp = np.zeros((2, 4), dtype=np.float32)  # Move Y_temp here
+        Y = np.zeros((2, 2), dtype=np.float32)  # Move Y here
 
-                # 5. Y = Y_temp @ A
-                matmul_2x4_4x2(Y_temp, A, Y)
-
-                # accumulate over input channels
-                Tile_Y_accumulated[f, :, :] += Y
-
-
-        # write back
+        # 3. Output transformation for each filter
         for f in range(num_filters):
-            final_output[start_i:start_i + 2, start_j:start_j + 2, f] = Tile_Y_accumulated[f, :, :]
+            Z_f = Tile_Z_accumulated[f]  # Size (4, 4)
+
+            # E. Y_temp = AT @ Z_f
+            matmul_2x4_4x4(AT, Z_f, Y_temp)
+
+            # F. Y = Y_temp @ A
+            matmul_2x4_4x2(Y_temp, A, Y)
+
+            # G. Write back and apply bias/activation
+            final_output[start_i:start_i + 2, start_j:start_j + 2, f] = Y
 
             if bias is not None:
                 final_output[start_i:start_i + 2, start_j:start_j + 2, f] += bias[f]
 
+            # Activation (Relu)
             if activation == "relu":
+                # Manual ReLU for Numba efficiency
                 for r in range(2):
                     for col in range(2):
-                        final_output[start_i + r, start_j + col, f] = max(
-                            0.0, final_output[start_i + r, start_j + col, f])
+                        val = final_output[start_i + r, start_j + col, f]
+                        final_output[start_i + r, start_j + col, f] = max(0.0, val)
+            elif activation == "sigmoid":
+                for r in range(2):
+                    for c in range(2):
+                        val = final_output[start_i + r, start_j + c, f]
+                        final_output[start_i + r, start_j + c, f] = 1.0 / (1.0 + np.exp(-val))
+
+            elif activation == "tanh":
+                for r in range(2):
+                    for c in range(2):
+                        val = final_output[start_i + r, start_j + c, f]
+                        final_output[start_i + r, start_j + c, f] = np.tanh(val)
+
     return final_output
 
 
@@ -283,3 +299,26 @@ def conv_winograd(image, kernels, bias=None, stride=1, padding=0, activation=Non
 
     # Execute the Winograd pipeline (this will call the njit conv function)
     return conv2d_winograd_F2x2_K3x3(image, U_transformed, G, BT, AT, bias, activation)
+
+
+def main_profiler():
+    # 禁用 print 输出以获得清晰的性能数据
+    print("Starting profiler...")
+
+    # 核心：使用 cProfile 运行你的代码
+    # 将结果写入文件 'profile_output.prof'
+    main()
+
+    cProfile.runctx('main()',
+    globals(),
+    locals(),
+    'profile_output.prof')
+
+    print("Profiling finished. Analyzing results...")
+
+    # 打印分析结果 (按总时间排序)
+    p = pstats.Stats('profile_output.prof')
+    p.strip_dirs().sort_stats('tottime').print_stats(20) # 打印前 20 个最耗时的函数
+
+if __name__ == '__main__':
+    main_profiler()
