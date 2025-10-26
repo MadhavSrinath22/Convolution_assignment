@@ -2,6 +2,7 @@ import cProfile
 import pstats
 
 import numpy as np
+from scipy.fft import next_fast_len
 
 
 def pad_image_with_zeros(image, padding):
@@ -60,52 +61,98 @@ def conv2d_fft(image, kernels, bias=None, stride=1, padding=0, activation=None):
     o_h = (p_h - k_h) // stride + 1
     o_w = (p_w - k_w) // stride + 1
 
-    # b) 计算 Full Convolution 的尺寸 (即 FFT 运算所需的尺寸)
-    # Full Convolution 的尺寸是 (P_H + K_H - 1) x (P_W + K_W - 1)
-    fft_h = p_h + k_h - 1
-    fft_w = p_w + k_w - 1
-
-    # 初始化 Full 卷积结果的存储空间
-    full_output = np.zeros((fft_h, fft_w, num_filters), dtype=np.float32)
-
     # --- 2. FFT 核心运算 ---
+    # 1. 确定 FFT 尺寸
+    p_h, p_w, i_c = image_padded.shape
+    num_filters, k_h, k_w, k_c = kernels.shape
+    fft_h = next_fast_len(p_h + k_h - 1)
+    fft_w = next_fast_len(p_w + k_w - 1)
 
-    # 预先计算一次 Kernel 的中心移位和 FFT (在循环外更高效)
+    # 预先计算 Kernel 的中心移位
     kernel_center_h = k_h // 2
     kernel_center_w = k_w // 2
 
-    kernels_fft = np.zeros((num_filters, i_c, fft_h, fft_w), dtype=np.complex64)
+    # A) 优化 Kernel 的 FFT (批量处理)
+    # ---------------------------------
+    # 将 kernels 从 (num_filters, k_h, k_w, i_c) 重塑/转置为 (num_filters * i_c, k_h, k_w)
+    # 这样可以对第一维的所有元素进行批处理。
 
-    for f in range(num_filters):
-        for c in range(i_c):
-            kernel_channel = kernels[f, :, :, c]
+    # 1. 卷绕 (Shift) 操作：需要对每个 k_h x k_w 平面进行独立卷绕
+    # 使用 np.reshape 将 (Nf, Kh, Kw, Ic) 变为 (Nf * Ic, Kh, Kw) 的视图
+    # 使用 np.transpose 调整轴顺序，以便于操作
 
-            # 将核卷绕 (roll)，使其中心点 (center_h, center_w) 位于 (0, 0)
-            kernel_shifted = np.roll(np.roll(kernel_channel, -kernel_center_h, axis=0), -kernel_center_w, axis=1)
+    # 形状 (Nf, Kh, Kw, Ic) -> (Nf, Ic, Kh, Kw)
+    kernels_transposed = np.transpose(kernels, (0, 3, 1, 2))
 
-            # FFT2 到 (fft_h, fft_w) 尺寸
-            kernels_fft[f, c] = np.fft.fft2(kernel_shifted, s=(fft_h, fft_w))
+    # 形状 (Nf, Ic, Kh, Kw) -> (Nf * Ic, Kh, Kw)
+    kernels_reshaped = kernels_transposed.reshape(-1, k_h, k_w)
 
-    # 预先计算一次 Image 的 FFT
-    image_padded_fft = np.zeros((i_c, fft_h, fft_w), dtype=np.complex64)
-    for c in range(i_c):
-        image_padded_fft[c] = np.fft.fft2(image_padded[:, :, c], s=(fft_h, fft_w))
+    num_kernel_batches = num_filters * i_c
 
-    # 核心乘法和 IFFT
-    for f in range(num_filters):
-        conv_result_f = np.zeros((fft_h, fft_w), dtype=np.complex64)
+    # 对所有 K_h x K_w 平面进行卷绕
+    kernels_shifted = np.zeros_like(kernels_reshaped, dtype=np.float32)
+    for i in range(num_kernel_batches):
+        kernel_channel = kernels_reshaped[i]
+        # 卷绕 (roll)，使其中心点位于 (0, 0)
+        kernels_shifted[i] = np.roll(np.roll(kernel_channel, -kernel_center_h, axis=0), -kernel_center_w, axis=1)
 
-        for c in range(i_c):
-            # 频域乘法 (互相关)
-            conv_result_f += image_padded_fft[c] * kernels_fft[f, c]
+    # 2. 批量 FFT
+    # 对轴 1 (k_h) 和 轴 2 (k_w) 进行 FFT
+    # kernels_shifted 的形状是 (Nf * Ic, k_h, k_w)
+    # s=(fft_h, fft_w) 确保了零填充到正确尺寸
+    kernels_fft_batched = np.fft.fftn(kernels_shifted,
+                                      s=(fft_h, fft_w),
+                                      axes=(1, 2))
 
-        # 逆 FFT (IFFT)
-        result_spatial = np.fft.ifft2(conv_result_f)
-        full_output[:, :, f] = np.real(result_spatial)
+    # 3. 恢复形状以便后续乘法 (Nf, Ic, fft_h, fft_w)
+    kernels_fft = kernels_fft_batched.reshape(num_filters, i_c, fft_h, fft_w)
 
-        # 添加偏置 (Bias)
-        if bias is not None:
-            full_output[:, :, f] += bias[f]
+    # B) 优化 Image 的 FFT (批量处理)
+    # ---------------------------------
+    # image_padded 的形状是 (p_h, p_w, i_c)
+    # 对轴 0 (p_h) 和 1 (p_w) 进行 2D FFT，轴 2 (i_c) 保持不变。
+    # s=(fft_h, fft_w) 确保了零填充到正确尺寸。
+
+    image_padded_fft = np.fft.fftn(image_padded,
+                                   s=(fft_h, fft_w),
+                                   axes=(0, 1))
+    # image_padded_fft 的形状现在是 (fft_h, fft_w, i_c)
+
+    # C) 核心乘法和 IFFT (使用批量操作)
+    # ---------------------------------
+
+    # kernels_fft 形状: (Nf, Ic, fft_h, fft_w)
+    # image_padded_fft 形状: (fft_h, fft_w, Ic)
+
+    # 为了广播和求和，我们需要调整形状：
+    # Image: (fft_h, fft_w, Ic) -> (1, fft_h, fft_w, Ic) (为了与 Kernel 广播)
+    # Kernel: (Nf, Ic, fft_h, fft_w) -> (Nf, fft_h, fft_w, Ic) (为了与 Image 广播)
+
+    # 调整 Kernel 的轴：将 Ic 移到最后
+    kernels_fft_adjusted = np.transpose(kernels_fft, (0, 2, 3, 1))  # (Nf, fft_h, fft_w, Ic)
+
+    # conv_result_f 形状 (Nf, fft_h, fft_w)
+    # einsum: 对于每个滤波器 f，对所有输入通道 c 求和 (Sum_c (Kernel[f, c, h, w] * Image[c, h, w]))
+    conv_result_f = np.einsum('fhwc, hwc -> fhw', kernels_fft_adjusted, image_padded_fft)
+
+    # D) 批量 IFFT
+    # 对轴 1 (fft_h) 和轴 2 (fft_w) 进行 IFFT
+    # conv_result_f 形状: (Nf, fft_h, fft_w)
+
+    result_spatial_batched = np.fft.ifftn(conv_result_f, axes=(1, 2))
+
+    # 将 IFFT 结果存储到 full_output
+    # full_output 形状: (fft_h, fft_w, num_filters)
+    # result_spatial_batched 形状: (num_filters, fft_h, fft_w)
+
+    # 1. 取实部
+    # 2. 轴转置 (Nf, H, W) -> (H, W, Nf)
+    full_output = np.real(np.transpose(result_spatial_batched, (1, 2, 0)))
+
+    # 添加偏置 (Bias) - 现已向量化
+    if bias is not None:
+        # 使用广播机制
+        full_output += bias[np.newaxis, np.newaxis, :]
 
     # --- 3. 裁剪和步长采样 (Stride) ---
 
