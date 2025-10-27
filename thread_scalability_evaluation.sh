@@ -25,6 +25,9 @@ for T in $THREADS # outer loop: traverse thread numbers
 do
     # 1. set environment variable for number of threads
     export NUMBA_NUM_THREADS=$T
+    export MKL_NUM_THREADS=$T
+    export OPENBLAS_NUM_THREADS=$T
+    export OMP_NUM_THREADS=$T
 
     for V in $VERSIONS # inner loop: traverse versions
     do
