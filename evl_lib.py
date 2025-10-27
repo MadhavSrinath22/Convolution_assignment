@@ -50,6 +50,10 @@ def load_dataset(dataset_name, root='./data'):
         dataset_dir = f"{root}/imagenet-mini/train"
         dataset = torchvision.datasets.ImageFolder(root=dataset_dir, transform=transform)
         print(f"Loaded ImageNet1000Mini from {dataset_dir} with {len(dataset)} images.")
+    elif dataset_name == 'Celeba_hq':
+        dataset_dir = f"{root}/celeba_hq"
+        dataset = torchvision.datasets.ImageFolder(root=dataset_dir, transform=transform)
+        print(f"Loaded Celeba-hq from {dataset_dir} with {len(dataset)} images.")
     else:
         raise ValueError(f"Unknown dataset: {dataset_name}")
     return dataset
@@ -165,5 +169,11 @@ def return_method_by_name(version_name):
     elif version_name == "im2col_lib_baseline":
         import version4_0_im2col_lib_baseline as v_module
         return v_module.im2col_lib_baseline
+    elif version_name == "conv_winograd":
+        import version4_0_winograd as v_module
+        return v_module.conv_winograd
+    elif version_name == "conv2d_fft":
+        import version4_0_fft as v_module
+        return v_module.conv2d_fft
     else:
         raise ValueError(f"Unknown version: {version_name}")

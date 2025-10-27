@@ -6,7 +6,7 @@
 # --- configuration ---
 PYTHON_SCRIPT="thread_scalability_evaluation.py"
 OUTPUT_FILE="thread_scalability_evaluation_result.csv"
-VERSIONS="version3_0 version4_0_im2col version4_0_im2col_lib_baseline" # versions to test
+VERSIONS="version3_0 version4_0_im2col version4_0_im2col_lib_baseline version4_0_winograd version4_0_fft" # versions to test
 THREADS="1 2 4 8 16 32 64"
 
 # get max logical cores, for information (optional)
