@@ -2,6 +2,8 @@
 
 # --- version mapping ---
 VERSION_FUNCTIONS = {
+    "version1_0": "conv2d_v1_wrapped",
+    "version2_0": "conv2d_v2_wrapped",
     "version3_0": "conv2d",
     "version4_0_winograd": "conv_winograd",
     "version4_0_im2col": "conv2d_im2col",
