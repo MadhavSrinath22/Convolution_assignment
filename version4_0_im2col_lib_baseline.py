@@ -3,7 +3,7 @@
 implement convolution using Im2Col + GEMM with parallel computation
 '''
 import numpy as np
-from numba import njit, prange
+from numba import njit
 from version3_0 import pad_image
 
 

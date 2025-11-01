@@ -1,5 +1,5 @@
 '''
-3.0
+3.0 Navie convolution function
 1.accept multiple channel input(RGB image)
 2.support multiple channel output
 3.support bias and activate function

@@ -1,3 +1,7 @@
+'''
+4.0
+implement convolution using winograd F(2x2, 3x3) algorithm with parallel computation
+'''
 import numpy as np
 from numba import njit, prange
 import cProfile
